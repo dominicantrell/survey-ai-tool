@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "问卷 AI 辅助工具",
+  "description": "基于规则自动处理选择题，并用豆包辅助主观题作答。",
+  "version": "0.1.0",
+  "permissions": ["storage", "activeTab", "scripting", "sidePanel"],
+  "host_permissions": ["<all_urls>", "https://ark.cn-beijing.volces.com/*"],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_title": "问卷 AI 辅助工具"
+  },
+  "side_panel": {
+    "default_path": "panel.html"
+  }
+}

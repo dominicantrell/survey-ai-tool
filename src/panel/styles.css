@@ -1,0 +1,288 @@
+:root {
+  color: #15201d;
+  background:
+    radial-gradient(circle at top right, rgba(242, 190, 92, 0.35), transparent 28%),
+    linear-gradient(180deg, #f8f4ea 0%, #efe6d3 100%);
+  font-family: "PingFang SC", "Noto Sans SC", sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 380px;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+.app-shell {
+  padding: 18px;
+  display: grid;
+  gap: 16px;
+}
+
+.hero,
+.panel-card {
+  border: 1px solid rgba(21, 32, 29, 0.08);
+  border-radius: 20px;
+  background: rgba(255, 252, 247, 0.88);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 18px 40px rgba(78, 56, 22, 0.08);
+}
+
+.hero {
+  padding: 20px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: start;
+}
+
+.hero h1,
+.panel-card h2 {
+  margin: 0;
+}
+
+.eyebrow {
+  margin: 0 0 6px;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #8c5d1d;
+}
+
+.panel-card {
+  padding: 18px;
+}
+
+.stats-grid,
+.form-grid {
+  display: grid;
+  gap: 12px;
+}
+
+.stats-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 12px;
+}
+
+.stat-card {
+  padding: 14px;
+  border-radius: 16px;
+  background: #f4ecde;
+  display: grid;
+  gap: 6px;
+}
+
+.stat-card strong {
+  font-size: 24px;
+}
+
+.form-grid label {
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.form-grid input,
+.form-grid select,
+.subjective-card textarea {
+  width: 100%;
+  border: 1px solid rgba(21, 32, 29, 0.14);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: white;
+}
+
+.checkbox-row {
+  display: flex !important;
+  align-items: center;
+  gap: 8px;
+}
+
+.primary-button,
+.secondary-button,
+.danger-button,
+.ghost-button,
+.chip-button {
+  border: none;
+  border-radius: 14px;
+  padding: 12px 16px;
+  cursor: pointer;
+  transition: transform 150ms ease, opacity 150ms ease;
+}
+
+.primary-button:hover,
+.secondary-button:hover,
+.danger-button:hover,
+.ghost-button:hover,
+.chip-button:hover {
+  transform: translateY(-1px);
+}
+
+.primary-button:disabled,
+.secondary-button:disabled,
+.danger-button:disabled,
+.ghost-button:disabled,
+.chip-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.primary-button {
+  background: linear-gradient(135deg, #234a3d, #3f735f);
+  color: white;
+}
+
+.secondary-button {
+  background: #e8ddc7;
+  color: #3a2b15;
+}
+
+.ghost-button {
+  background: transparent;
+  color: #6e604d;
+  border: 1px solid rgba(21, 32, 29, 0.12);
+}
+
+.chip-button {
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: #f3ead8;
+  color: #584423;
+}
+
+.danger-button {
+  background: linear-gradient(135deg, #a14927, #cf6836);
+  color: white;
+  width: 100%;
+  margin-top: 14px;
+}
+
+.rule-summary,
+.muted {
+  color: #6e604d;
+}
+
+.rule-summary {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #f5ecd8;
+}
+
+.status-line {
+  margin-top: 14px;
+  display: grid;
+  gap: 8px;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+}
+
+.badge-idle {
+  background: #eee7db;
+}
+
+.badge-loading,
+.badge-running {
+  background: #f7d68d;
+}
+
+.badge-success {
+  background: #bfe4c8;
+}
+
+.badge-partial {
+  background: #f7df9a;
+}
+
+.badge-failed {
+  background: #f2c1b5;
+}
+
+.badge-skipped,
+.badge-manual_required {
+  background: #ddd8d0;
+}
+
+.result-list,
+.subjective-list {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.result-card,
+.subjective-card {
+  padding: 14px;
+  border-radius: 16px;
+  background: #fffaf1;
+  border: 1px solid rgba(21, 32, 29, 0.08);
+}
+
+.result-head,
+.subjective-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.subjective-chat {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.chat-bubble {
+  padding: 12px 14px;
+  border-radius: 14px;
+}
+
+.chat-bubble-user {
+  background: #f5ecd8;
+}
+
+.chat-bubble-assistant {
+  background: #eef6f0;
+}
+
+.chat-role {
+  display: inline-block;
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: #6e604d;
+}
+
+.chat-bubble p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.error-text {
+  color: #a2351b;
+  margin: 8px 0 0;
+}
