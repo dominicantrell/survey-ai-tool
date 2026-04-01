@@ -9,8 +9,11 @@ import {
   type ChoiceRuleConfig,
   type ExecutionStatus,
   type GenerationStatus,
+  type LicenseStatus,
   type PageLanguageDetection,
+  type PublicLicenseInfo,
   type Question,
+  type ScanNotice,
   type SubjectiveChatMessage,
   type SubjectiveSuggestion
 } from '../types';
@@ -64,40 +67,78 @@ export function App() {
   const [ruleConfig, setRuleConfig] = useState<ChoiceRuleConfig>(DEFAULT_RULE_CONFIG);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [settingsMessage, setSettingsMessage] = useState('');
+  const [licenseInfo, setLicenseInfo] = useState<PublicLicenseInfo | null>(null);
+  const [licenseKeyInput, setLicenseKeyInput] = useState('');
+  const [activationMessage, setActivationMessage] = useState('');
+  const [isActivating, setIsActivating] = useState(false);
   const [suggestions, setSuggestions] = useState<Record<string, SubjectiveSuggestion>>({});
   const [activeSubjectiveId, setActiveSubjectiveId] = useState('');
   const [detectedLanguage, setDetectedLanguage] = useState<PageLanguageDetection | null>(null);
+  const [scanNotice, setScanNotice] = useState<ScanNotice | null>(null);
 
   useEffect(() => {
-    void loadSettings();
+    void loadInitialData();
   }, []);
 
-  async function loadSettings() {
-    const response = await sendToBackground({ type: 'get_settings' });
-    if (response.ok && response.type === 'get_settings') {
-      setSettings(response.data);
+  const isLicensed = licenseInfo?.status === 'active';
+  const featureLocked = !isLicensed;
+
+  async function loadInitialData() {
+    const [settingsResponse, licenseResponse] = await Promise.all([
+      sendToBackground({ type: 'get_settings' }),
+      sendToBackground({ type: 'get_license_status' })
+    ]);
+
+    if (settingsResponse.ok && settingsResponse.type === 'get_settings') {
+      setSettings(settingsResponse.data);
+    }
+
+    if (licenseResponse.ok && licenseResponse.type === 'get_license_status') {
+      setLicenseInfo(licenseResponse.data);
     }
   }
 
+  function ensureActivated(actionLabel: string): boolean {
+    if (!isLicensed) {
+      setActivationMessage(
+        licenseInfo?.status === 'expired'
+          ? `卡密已过期，更新卡密后才能继续${actionLabel}`
+          : `请先输入并激活卡密，然后再${actionLabel}`
+      );
+      return false;
+    }
+
+    return true;
+  }
+
   async function handleScanPage() {
+    if (!ensureActivated('使用插件')) {
+      return;
+    }
+
     setScanStatus('loading');
     setScanError('');
+    setScanNotice(null);
     const response = await sendToActiveTab({ type: 'scan_page' });
 
     if (!response.ok) {
       setScanStatus('failed');
       setScanError(response.error);
+      setScanNotice(buildFailureNotice(response.error));
       return;
     }
 
     if (response.type !== 'scan_page') {
       setScanStatus('failed');
       setScanError('识别响应类型不匹配');
+      setScanNotice(buildFailureNotice('识别响应类型不匹配'));
       return;
     }
 
     setQuestions(response.data.questions);
-    setScanStatus('success');
+    setScanNotice(response.data.notice ?? null);
+    setScanStatus(response.data.notice?.level === 'error' ? 'failed' : 'success');
+    setScanError(response.data.notice?.level === 'error' ? response.data.notice.detail : '');
     setResults([]);
     setExecutionStatus('idle');
     setDetectedLanguage(response.data.detectedLanguage);
@@ -108,6 +149,10 @@ export function App() {
   }
 
   async function handleExecuteChoices() {
+    if (!ensureActivated('自动填写选择题')) {
+      return;
+    }
+
     setExecutionStatus('running');
     setExecutionError('');
 
@@ -162,6 +207,10 @@ export function App() {
   }
 
   async function handleGenerateSubjective(question: Question) {
+    if (!ensureActivated('生成主观题回答')) {
+      return;
+    }
+
     const currentSuggestion = suggestions[question.id];
     setActiveSubjectiveId(question.id);
     setSuggestions((current) => ({
@@ -226,6 +275,10 @@ export function App() {
   }
 
   async function handleApplySubjective(questionId: string) {
+    if (!ensureActivated('回填主观题回答')) {
+      return;
+    }
+
     const suggestion = suggestions[questionId];
     if (!suggestion?.suggestedAnswer) {
       return;
@@ -249,6 +302,56 @@ export function App() {
         }
       }));
     }
+  }
+
+  async function handleActivateLicense() {
+    const licenseKey = licenseKeyInput.trim();
+    if (!licenseKey) {
+      setActivationMessage('请输入卡密后再激活');
+      return;
+    }
+
+    setIsActivating(true);
+    setActivationMessage('');
+    const response = await sendToBackground({
+      type: 'activate_license',
+      payload: { licenseKey }
+    });
+    setIsActivating(false);
+
+    if (!response.ok) {
+      setActivationMessage(response.error);
+      return;
+    }
+
+    if (response.type !== 'activate_license') {
+      setActivationMessage('卡密激活响应类型不匹配');
+      return;
+    }
+
+    setLicenseInfo(response.data);
+    setLicenseKeyInput('');
+    setActivationMessage(
+      response.data.expiresAt
+        ? `卡密已激活，可用至 ${formatDateTime(response.data.expiresAt)}`
+        : '卡密已激活，现在可以使用全部功能'
+    );
+  }
+
+  async function handleDeactivateLicense() {
+    const response = await sendToBackground({ type: 'deactivate_license' });
+    if (!response.ok) {
+      setActivationMessage(response.error);
+      return;
+    }
+
+    if (response.type !== 'deactivate_license') {
+      setActivationMessage('卡密解绑响应类型不匹配');
+      return;
+    }
+
+    setLicenseInfo(response.data);
+    setActivationMessage('本地激活状态已清除');
   }
 
   function updateSuggestion(questionId: string, value: string) {
@@ -319,6 +422,14 @@ export function App() {
   );
   const subjectiveQuestions = questions.filter((question) => question.type === 'subjective_text');
   const unsupportedQuestions = questions.filter((question) => question.supportStatus === 'unsupported');
+  const scanSummary = buildScanSummary({
+    scanStatus,
+    featureLocked,
+    questionCount: questions.length,
+    supportedChoiceCount: supportedChoices.length,
+    subjectiveCount: subjectiveQuestions.length,
+    unsupportedCount: unsupportedQuestions.length
+  });
 
   return (
     <div className="app-shell">
@@ -326,14 +437,67 @@ export function App() {
         <div>
           <p className="eyebrow">问卷 AI 辅助工具</p>
           <h1>规则驱动的问卷填写助手</h1>
+          <p className="muted hero-note">
+            {isLicensed
+              ? `当前已激活，可在设备 ${licenseInfo?.machineId ?? '-'} 上使用`
+              : '当前为未激活状态，输入卡密后才可使用自动填写与 AI 辅助功能'}
+          </p>
         </div>
-        <button className="primary-button" onClick={handleScanPage}>
+        <button className="primary-button" onClick={handleScanPage} disabled={featureLocked || scanStatus === 'loading'}>
           {scanStatus === 'loading' ? '识别中...' : '识别当前页面'}
         </button>
       </header>
 
       <section className="panel-card">
+        <div className="license-head">
+          <div>
+            <h2>卡密激活</h2>
+            <p className="muted">
+              状态：<span className={`badge badge-${licenseInfo?.status ?? 'inactive'}`}>{formatLicenseStatus(licenseInfo?.status ?? 'inactive')}</span>
+            </p>
+          </div>
+          {licenseInfo?.licenseKeyMasked ? <span className="license-code">{licenseInfo.licenseKeyMasked}</span> : null}
+        </div>
+
+        {!isLicensed ? (
+          <div className="license-form">
+            <label>
+              输入卡密
+              <input
+                type="password"
+                value={licenseKeyInput}
+                onChange={(event) => setLicenseKeyInput(event.target.value)}
+                placeholder="请输入你手动发放的卡密"
+              />
+            </label>
+            <button className="secondary-button" onClick={handleActivateLicense} disabled={isActivating}>
+              {isActivating ? '激活中...' : '激活卡密'}
+            </button>
+          </div>
+        ) : (
+          <div className="license-meta">
+            <p>设备标识：{licenseInfo?.machineId ?? '-'}</p>
+            <p>激活时间：{formatDateTime(licenseInfo?.activatedAt)}</p>
+            <p>到期时间：{licenseInfo?.expiresAt ? formatDateTime(licenseInfo.expiresAt) : '未设置'}</p>
+            <button className="ghost-button" onClick={handleDeactivateLicense}>
+              清除本地激活状态
+            </button>
+          </div>
+        )}
+
+        {activationMessage ? <p className="license-message">{activationMessage}</p> : null}
+      </section>
+
+      <section className="panel-card">
         <h2>当前页概览</h2>
+        {featureLocked ? <p className="locked-hint">激活卡密后才会读取当前页面题目。</p> : null}
+        <div className="summary-banner">
+          <div>
+            <p className="summary-label">下一步建议</p>
+            <strong>{scanSummary.title}</strong>
+          </div>
+          <p className="summary-copy">{scanSummary.detail}</p>
+        </div>
         <div className="stats-grid">
           <StatCard label="选择题" value={supportedChoices.length} />
           <StatCard label="主观题" value={subjectiveQuestions.length} />
@@ -344,6 +508,7 @@ export function App() {
           status={scanStatus}
           message={scanError || '识别后会在这里显示当前页题目统计'}
         />
+        {scanNotice ? <ScanNoticeCard notice={scanNotice} /> : null}
       </section>
 
       <section className="panel-card">
@@ -463,7 +628,12 @@ export function App() {
         <button
           className="danger-button"
           onClick={handleExecuteChoices}
-          disabled={scanStatus !== 'success' || supportedChoices.length === 0 || executionStatus === 'running'}
+          disabled={
+            featureLocked ||
+            scanStatus !== 'success' ||
+            supportedChoices.length === 0 ||
+            executionStatus === 'running'
+          }
         >
           {executionStatus === 'running' ? '正在自动填写...' : '开始自动填写当前页选择题'}
         </button>
@@ -475,14 +645,24 @@ export function App() {
         />
 
         <div className="result-list">
+          {results.length === 0 ? (
+            <EmptyState
+              title="还没有执行记录"
+              description={
+                supportedChoices.length > 0
+                  ? '先完成页面识别，然后点击“开始自动填写当前页选择题”，这里会显示每道题实际点了哪些选项。'
+                  : '当前页还没有可自动填写的选择题，所以这里暂时不会出现执行结果。'
+              }
+            />
+          ) : null}
           {results.map((result) => (
             <article className="result-card" key={result.questionId}>
               <div className="result-head">
                 <strong>{findQuestionTitle(questions, result.questionId)}</strong>
-                <span className={`badge badge-${result.status}`}>{result.status}</span>
+                <span className={`badge badge-${result.status}`}>{formatResultStatus(result.status)}</span>
               </div>
               <p>实际选择：{result.actualSelections.join(' / ') || '无'}</p>
-              <p>规则标签：{result.reasonTags.join('、')}</p>
+              <p>规则标签：{formatReasonTags(result.reasonTags)}</p>
               {result.errorMessage ? <p className="error-text">{result.errorMessage}</p> : null}
             </article>
           ))}
@@ -491,6 +671,7 @@ export function App() {
 
       <section className="panel-card">
         <h2>主观题 AI 辅助</h2>
+        {featureLocked ? <p className="locked-hint">激活卡密后才可生成和回填主观题内容。</p> : null}
         <p className="muted">
           当前输出语言：{LANGUAGE_LABELS[settings.answerLanguage]}
           {detectedLanguage
@@ -500,7 +681,12 @@ export function App() {
             : ''}
         </p>
         <div className="subjective-list">
-          {subjectiveQuestions.length === 0 ? <p className="muted">当前页暂无可识别主观题</p> : null}
+          {subjectiveQuestions.length === 0 ? (
+            <EmptyState
+              title="当前页暂无可识别主观题"
+              description="如果页面里明明有填空题或文本框，可以先刷新问卷页面后重新识别一次。"
+            />
+          ) : null}
           {subjectiveQuestions.map((question) => {
             const suggestion = suggestions[question.id];
             return (
@@ -508,7 +694,7 @@ export function App() {
                 <div className="result-head">
                   <strong>{question.title}</strong>
                   <span className={`badge badge-${suggestion?.generationStatus ?? 'idle'}`}>
-                    {suggestion?.generationStatus ?? 'idle'}
+                    {formatGenerationStatus(suggestion?.generationStatus ?? 'idle')}
                   </span>
                 </div>
                 <div className="subjective-chat">
@@ -549,7 +735,10 @@ export function App() {
                   <button
                     className="secondary-button"
                     onClick={() => handleGenerateSubjective(question)}
-                    disabled={activeSubjectiveId === question.id && suggestion?.generationStatus === 'loading'}
+                    disabled={
+                      featureLocked ||
+                      (activeSubjectiveId === question.id && suggestion?.generationStatus === 'loading')
+                    }
                   >
                     {activeSubjectiveId === question.id && suggestion?.generationStatus === 'loading'
                       ? '生成中...'
@@ -560,7 +749,7 @@ export function App() {
                   <button
                     className="secondary-button"
                     onClick={() => handleApplySubjective(question.id)}
-                    disabled={!suggestion?.suggestedAnswer}
+                    disabled={featureLocked || !suggestion?.suggestedAnswer}
                   >
                     回填到页面
                   </button>
@@ -633,24 +822,6 @@ export function App() {
         {settingsMessage ? <p className="muted">{settingsMessage}</p> : null}
       </section>
 
-      <section className="panel-card">
-        <h2>识别调试</h2>
-        {questions.length === 0 ? <p className="muted">识别后会在这里显示每道题的类型、标题和状态</p> : null}
-        <div className="result-list">
-          {questions.map((question) => (
-            <article className="result-card" key={question.id}>
-              <div className="result-head">
-                <strong>{question.title}</strong>
-                <span className={`badge badge-${question.supportStatus}`}>{question.supportStatus}</span>
-              </div>
-              <p>类型：{question.type}</p>
-              <p>选项数：{question.options.length}</p>
-              <p>定位：{question.locator.selector}</p>
-              <p className="muted">ID：{question.id}</p>
-            </article>
-          ))}
-        </div>
-      </section>
     </div>
   );
 }
@@ -677,6 +848,21 @@ function ChatBubble({ message }: { message: SubjectiveChatMessage }) {
   );
 }
 
+function EmptyState({
+  title,
+  description
+}: {
+  title: string;
+  description: string;
+}) {
+  return (
+    <div className="empty-state">
+      <strong>{title}</strong>
+      <p>{description}</p>
+    </div>
+  );
+}
+
 function StatusLine({
   title,
   status,
@@ -686,11 +872,33 @@ function StatusLine({
   status: string;
   message: string;
 }) {
+  const label =
+    title === '执行状态' ? formatExecutionStatus(status as ExecutionStatus) : formatScanStatus(status);
+
   return (
     <div className="status-line">
-      <span className={`badge badge-${status}`}>{title}: {status}</span>
+      <span className={`badge badge-${status}`}>{title}: {label}</span>
       <p>{message}</p>
     </div>
+  );
+}
+
+function ScanNoticeCard({ notice }: { notice: ScanNotice }) {
+  return (
+    <article className={`scan-notice scan-notice-${notice.level}`}>
+      <div className="scan-notice-head">
+        <strong>{notice.title}</strong>
+        <span className={`badge badge-${notice.level}`}>{formatNoticeLevel(notice.level)}</span>
+      </div>
+      <p>{notice.detail}</p>
+      <div className="scan-actions">
+        {notice.actions.map((action) => (
+          <span className="scan-action-chip" key={action}>
+            {action}
+          </span>
+        ))}
+      </div>
+    </article>
   );
 }
 
@@ -714,4 +922,203 @@ function formatLanguageSource(source: PageLanguageDetection['source']): string {
     case 'content':
       return '页面内容';
   }
+}
+
+function formatNoticeLevel(level: ScanNotice['level']): string {
+  switch (level) {
+    case 'info':
+      return '提示';
+    case 'warning':
+      return '注意';
+    case 'error':
+      return '处理建议';
+  }
+}
+
+function formatExecutionStatus(status: ExecutionStatus): string {
+  switch (status) {
+    case 'idle':
+      return '未开始';
+    case 'running':
+      return '执行中';
+    case 'success':
+      return '已完成';
+    case 'partial':
+      return '部分完成';
+    case 'failed':
+      return '执行失败';
+  }
+}
+
+function formatScanStatus(status: string): string {
+  switch (status) {
+    case 'idle':
+      return '未识别';
+    case 'loading':
+      return '识别中';
+    case 'success':
+      return '识别完成';
+    case 'failed':
+      return '识别失败';
+    default:
+      return status;
+  }
+}
+
+function formatGenerationStatus(status: GenerationStatus): string {
+  switch (status) {
+    case 'idle':
+      return '待生成';
+    case 'loading':
+      return '生成中';
+    case 'success':
+      return '已生成';
+    case 'failed':
+      return '生成失败';
+  }
+}
+
+function formatResultStatus(status: ChoiceExecutionResult['status']): string {
+  switch (status) {
+    case 'success':
+      return '成功';
+    case 'failed':
+      return '失败';
+    case 'skipped':
+      return '已跳过';
+    case 'manual_required':
+      return '需手动处理';
+  }
+}
+
+function formatReasonTags(tags: string[]): string {
+  return tags
+    .map((tag) => {
+      if (tag.startsWith('position:')) {
+        const key = tag.replace('position:', '') as keyof typeof POSITION_LABELS;
+        return `位置偏好 ${POSITION_LABELS[key] ?? tag}`;
+      }
+
+      if (tag.startsWith('semantic:')) {
+        const key = tag.replace('semantic:', '') as keyof typeof SEMANTIC_LABELS;
+        return `语义偏好 ${SEMANTIC_LABELS[key] ?? tag}`;
+      }
+
+      switch (tag as Question['type']) {
+        case 'single_choice':
+          return '单选题';
+        case 'multiple_choice':
+          return '多选题';
+        case 'scale_choice':
+          return '量表题';
+        case 'subjective_text':
+          return '主观题';
+        case 'unsupported':
+          return '特殊题型';
+        default:
+          return tag;
+      }
+    })
+    .join('、');
+}
+
+function buildScanSummary({
+  scanStatus,
+  featureLocked,
+  questionCount,
+  supportedChoiceCount,
+  subjectiveCount,
+  unsupportedCount
+}: {
+  scanStatus: 'idle' | 'loading' | 'success' | 'failed';
+  featureLocked: boolean;
+  questionCount: number;
+  supportedChoiceCount: number;
+  subjectiveCount: number;
+  unsupportedCount: number;
+}) {
+  if (featureLocked) {
+    return {
+      title: '先激活卡密，再开始识别页面',
+      detail: '激活后就可以读取当前问卷，并使用自动填写和 AI 回答功能。'
+    };
+  }
+
+  if (scanStatus === 'loading') {
+    return {
+      title: '正在读取当前问卷结构',
+      detail: '等识别完成后，这里会告诉你当前页可以自动处理哪些题目。'
+    };
+  }
+
+  if (scanStatus === 'failed') {
+    return {
+      title: '建议先处理识别问题',
+      detail: '优先按上方提示刷新页面或重新打开插件，等题目识别出来后再执行自动填写。'
+    };
+  }
+
+  if (scanStatus === 'success' && questionCount > 0) {
+    if (supportedChoiceCount > 0) {
+      return {
+        title: '可以先自动填写选择题',
+        detail: `当前共识别到 ${questionCount} 题，其中 ${supportedChoiceCount} 题可自动处理，${subjectiveCount} 题可用 AI 辅助。`
+      };
+    }
+
+    return {
+      title: '本页暂时更适合人工处理',
+      detail: `当前共识别到 ${questionCount} 题，但 ${unsupportedCount} 题暂不支持自动填写，可以结合下方调试信息继续优化兼容。`
+    };
+  }
+
+  return {
+    title: '先点击“识别当前页面”',
+    detail: '识别成功后，插件会把当前页的选择题、主观题和不支持题型分开展示出来。'
+  };
+}
+
+function buildFailureNotice(error: string): ScanNotice {
+  const detail = error.trim() || '当前页面暂时无法识别题目。';
+
+  return {
+    level: 'error',
+    title: '当前页面还不能正常识别',
+    detail,
+    actions: [
+      '先刷新问卷页面，再重新点击“识别当前页面”',
+      '如果刚安装、更新或切换过插件，请关闭后重新打开插件',
+      '确认当前页已经进入答题区域，并且题目已经完整加载出来'
+    ]
+  };
+}
+
+function formatLicenseStatus(status: LicenseStatus): string {
+  switch (status) {
+    case 'active':
+      return '已激活';
+    case 'expired':
+      return '已过期';
+    case 'inactive':
+      return '未激活';
+  }
+}
+
+function formatDateTime(value?: string): string {
+  if (!value) {
+    return '-';
+  }
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+
+  return new Intl.DateTimeFormat('zh-CN', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit'
+  }).format(date);
 }

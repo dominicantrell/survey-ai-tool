@@ -50,6 +50,11 @@ textarea {
   margin: 0;
 }
 
+.hero-note {
+  margin: 10px 0 0;
+  max-width: 360px;
+}
+
 .eyebrow {
   margin: 0 0 6px;
   font-size: 12px;
@@ -71,6 +76,35 @@ textarea {
 .stats-grid {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   margin-top: 12px;
+}
+
+.summary-banner {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background:
+    linear-gradient(135deg, rgba(35, 74, 61, 0.1), rgba(242, 190, 92, 0.16)),
+    rgba(255, 250, 241, 0.92);
+  border: 1px solid rgba(21, 32, 29, 0.08);
+  display: grid;
+  gap: 8px;
+}
+
+.summary-label {
+  margin: 0 0 4px;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: #8c5d1d;
+}
+
+.summary-banner strong {
+  font-size: 16px;
+}
+
+.summary-copy {
+  margin: 0;
+  color: #5d4a36;
+  line-height: 1.5;
 }
 
 .stat-card {
@@ -172,6 +206,15 @@ textarea {
   color: #6e604d;
 }
 
+.locked-hint,
+.license-message {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #f5ecd8;
+  color: #6e604d;
+}
+
 .rule-summary {
   margin-top: 12px;
   padding: 12px 14px;
@@ -185,6 +228,55 @@ textarea {
   gap: 8px;
 }
 
+.scan-notice {
+  margin-top: 12px;
+  padding: 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(21, 32, 29, 0.08);
+  display: grid;
+  gap: 10px;
+}
+
+.scan-notice-info {
+  background: #f1f7fd;
+}
+
+.scan-notice-warning {
+  background: #fff6dc;
+}
+
+.scan-notice-error {
+  background: #fff0eb;
+}
+
+.scan-notice-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+}
+
+.scan-notice p {
+  margin: 0;
+  color: #5d4a36;
+}
+
+.scan-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.scan-action-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.72);
+  color: #584423;
+  font-size: 12px;
+}
+
 .badge {
   display: inline-flex;
   align-items: center;
@@ -196,6 +288,10 @@ textarea {
 
 .badge-idle {
   background: #eee7db;
+}
+
+.badge-inactive {
+  background: #efe6d8;
 }
 
 .badge-loading,
@@ -215,6 +311,18 @@ textarea {
   background: #f2c1b5;
 }
 
+.badge-info {
+  background: #d9e8f5;
+}
+
+.badge-warning {
+  background: #f7df9a;
+}
+
+.badge-error {
+  background: #f2c1b5;
+}
+
 .badge-skipped,
 .badge-manual_required {
   background: #ddd8d0;
@@ -225,6 +333,24 @@ textarea {
   display: grid;
   gap: 12px;
   margin-top: 14px;
+}
+
+.empty-state {
+  padding: 16px;
+  border-radius: 16px;
+  border: 1px dashed rgba(21, 32, 29, 0.14);
+  background: rgba(255, 250, 241, 0.78);
+}
+
+.empty-state strong {
+  display: block;
+  margin-bottom: 6px;
+}
+
+.empty-state p {
+  margin: 0;
+  color: #6e604d;
+  line-height: 1.5;
 }
 
 .result-card,
@@ -263,6 +389,41 @@ textarea {
   background: #eef6f0;
 }
 
+.license-head,
+.license-form,
+.license-meta {
+  display: grid;
+  gap: 12px;
+}
+
+.license-head {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  margin-bottom: 12px;
+}
+
+.license-code {
+  display: inline-flex;
+  align-items: center;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: #f3ead8;
+  color: #584423;
+  font-size: 12px;
+}
+
+.license-form input {
+  width: 100%;
+  border: 1px solid rgba(21, 32, 29, 0.14);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: white;
+}
+
+.license-meta p {
+  margin: 0;
+}
+
 .chat-role {
   display: inline-block;
   margin-bottom: 6px;
@@ -285,4 +446,22 @@ textarea {
 .error-text {
   color: #a2351b;
   margin: 8px 0 0;
+}
+
+@media (max-width: 520px) {
+  .hero,
+  .scan-notice-head,
+  .result-head,
+  .subjective-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .license-head {
+    grid-template-columns: 1fr;
+  }
+
+  .stats-grid {
+    grid-template-columns: 1fr;
+  }
 }

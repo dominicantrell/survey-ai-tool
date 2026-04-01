@@ -4,7 +4,11 @@
   "description": "基于规则自动处理选择题，并用豆包辅助主观题作答。",
   "version": "0.1.0",
   "permissions": ["storage", "activeTab", "scripting", "sidePanel"],
-  "host_permissions": ["<all_urls>", "https://ark.cn-beijing.volces.com/*"],
+  "host_permissions": [
+    "<all_urls>",
+    "https://ark.cn-beijing.volces.com/*",
+    "http://184.168.28.68/*"
+  ],
   "background": {
     "service_worker": "background.js",
     "type": "module"

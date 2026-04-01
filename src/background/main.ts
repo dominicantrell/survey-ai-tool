@@ -1,8 +1,9 @@
-import { getSettings, saveSettings } from '../shared/storage';
+import { getLicenseState, getSettings, saveLicenseState, saveSettings, toPublicLicenseInfo } from '../shared/storage';
 import type {
   AnswerLanguage,
   BackgroundResponse,
   GenerateSubjectiveAnswerPayload,
+  LicenseState,
   PanelToBackgroundMessage,
   SubjectiveChatMessage,
   SubjectiveSuggestion
@@ -10,11 +11,15 @@ import type {
 
 const DOUBAO_ENDPOINT =
   'https://ark.cn-beijing.volces.com/api/v3/chat/completions';
+const LICENSE_ACTIVATE_ENDPOINT =
+  import.meta.env.VITE_LICENSE_ACTIVATE_ENDPOINT || 'http://127.0.0.1:8787/api/licenses/activate';
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {
     // Ignore unsupported browsers during development.
   });
+
+  void ensureLicenseState();
 });
 
 chrome.runtime.onMessage.addListener(
@@ -34,6 +39,18 @@ async function handleMessage(message: PanelToBackgroundMessage): Promise<Backgro
       case 'get_settings': {
         const settings = await getSettings();
         return { ok: true, type: 'get_settings', data: settings };
+      }
+      case 'get_license_status': {
+        const licenseState = await getValidatedLicenseState();
+        return { ok: true, type: 'get_license_status', data: toPublicLicenseInfo(licenseState) };
+      }
+      case 'activate_license': {
+        const licenseState = await activateLicense(message.payload.licenseKey);
+        return { ok: true, type: 'activate_license', data: toPublicLicenseInfo(licenseState) };
+      }
+      case 'deactivate_license': {
+        const licenseState = await deactivateLicense();
+        return { ok: true, type: 'deactivate_license', data: toPublicLicenseInfo(licenseState) };
       }
       case 'save_settings': {
         const settings = await saveSettings(message.payload);
@@ -58,6 +75,7 @@ async function handleMessage(message: PanelToBackgroundMessage): Promise<Backgro
 async function generateSubjectiveAnswer(
   payload: GenerateSubjectiveAnswerPayload
 ): Promise<SubjectiveSuggestion> {
+  await assertLicenseActive();
   const settings = await getSettings();
   const answerLanguage = payload.answerLanguage ?? settings.answerLanguage;
 
@@ -119,6 +137,213 @@ async function generateSubjectiveAnswer(
       }
     ],
     generationStatus: 'success'
+  };
+}
+
+async function activateLicense(rawLicenseKey: string): Promise<LicenseState> {
+  const licenseKey = rawLicenseKey.trim();
+  if (!licenseKey) {
+    throw new Error('请输入卡密后再激活');
+  }
+
+  const machineId = await getOrCreateMachineId();
+  const response = await fetch(LICENSE_ACTIVATE_ENDPOINT, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      licenseKey,
+      machineId,
+      extensionId: chrome.runtime.id,
+      extensionVersion: chrome.runtime.getManifest().version
+    })
+  });
+
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(`卡密校验失败：${response.status} ${text || '请检查后端服务'}`);
+  }
+
+  const result = normalizeLicenseActivationResponse(await response.json());
+
+  if (!result.isValid) {
+    throw new Error(result.message || '卡密无效或已失效');
+  }
+
+  const nextState = buildLicenseState({
+    currentState: await getLicenseState(),
+    licenseKey,
+    machineId,
+    expiresAt: result.expiresAt
+  });
+
+  return saveLicenseState(nextState);
+}
+
+async function deactivateLicense(): Promise<LicenseState> {
+  const currentState = await getLicenseState();
+  const nextState: LicenseState = {
+    ...currentState,
+    status: 'inactive',
+    licenseKey: '',
+    licenseKeyMasked: '',
+    activatedAt: undefined,
+    expiresAt: undefined,
+    lastValidatedAt: undefined
+  };
+
+  return saveLicenseState(nextState);
+}
+
+async function assertLicenseActive(): Promise<void> {
+  const licenseState = await getValidatedLicenseState();
+  if (licenseState.status !== 'active') {
+    throw new Error(
+      licenseState.status === 'expired' ? '卡密已过期，请更换新的卡密' : '请先激活卡密后再使用'
+    );
+  }
+}
+
+async function getValidatedLicenseState(): Promise<LicenseState> {
+  const state = await ensureLicenseState();
+  const nextStatus = getLicenseStatusByExpiry(state.expiresAt);
+
+  if (nextStatus === state.status) {
+    return state;
+  }
+
+  const nextState: LicenseState = {
+    ...state,
+    status: nextStatus
+  };
+
+  await saveLicenseState(nextState);
+  return nextState;
+}
+
+async function ensureLicenseState(): Promise<LicenseState> {
+  const currentState = await getLicenseState();
+  if (currentState.machineId) {
+    return currentState;
+  }
+
+  const machineId =
+    typeof crypto?.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  const nextState: LicenseState = {
+    ...currentState,
+    machineId
+  };
+
+  await saveLicenseState(nextState);
+  return nextState;
+}
+
+async function getOrCreateMachineId(): Promise<string> {
+  const state = await ensureLicenseState();
+  return state.machineId;
+}
+
+function buildLicenseState({
+  currentState,
+  licenseKey,
+  machineId,
+  expiresAt
+}: {
+  currentState: LicenseState;
+  licenseKey: string;
+  machineId: string;
+  expiresAt?: string;
+}): LicenseState {
+  const now = new Date().toISOString();
+  return {
+    ...currentState,
+    status: getLicenseStatusByExpiry(expiresAt),
+    licenseKey,
+    licenseKeyMasked: maskLicenseKey(licenseKey),
+    machineId,
+    activatedAt: now,
+    expiresAt,
+    lastValidatedAt: now
+  };
+}
+
+function getLicenseStatusByExpiry(expiresAt?: string): LicenseState['status'] {
+  if (!expiresAt) {
+    return 'active';
+  }
+
+  const expiresAtMs = new Date(expiresAt).getTime();
+  if (Number.isNaN(expiresAtMs)) {
+    return 'active';
+  }
+
+  return expiresAtMs > Date.now() ? 'active' : 'expired';
+}
+
+function maskLicenseKey(licenseKey: string): string {
+  if (licenseKey.length <= 8) {
+    return `${licenseKey.slice(0, 2)}****${licenseKey.slice(-2)}`;
+  }
+
+  return `${licenseKey.slice(0, 4)}-${'*'.repeat(Math.max(4, licenseKey.length - 8))}-${licenseKey.slice(-4)}`;
+}
+
+function normalizeLicenseActivationResponse(payload: unknown): {
+  isValid: boolean;
+  expiresAt?: string;
+  message?: string;
+} {
+  const result = (payload ?? {}) as {
+    code?: number;
+    success?: boolean;
+    valid?: boolean;
+    activated?: boolean;
+    expiresAt?: string;
+    message?: string;
+    msg?: string;
+    error?: string;
+    data?: {
+      valid?: boolean;
+      activated?: boolean;
+      expiresAt?: string;
+      message?: string;
+      msg?: string;
+      error?: string;
+    };
+  };
+
+  const data = result.data ?? {};
+  const successFlag = result.success === true || result.code === 0;
+  const validFlag =
+    result.valid === true ||
+    result.activated === true ||
+    data.valid === true ||
+    data.activated === true;
+  const isValid = successFlag || validFlag;
+  const message = [
+    data.message,
+    data.msg,
+    data.error,
+    result.message,
+    result.msg,
+    result.error
+  ]
+    .find((item) => typeof item === 'string' && item.trim())
+    ?.trim();
+  const expiresAt =
+    typeof data.expiresAt === 'string'
+      ? data.expiresAt
+      : typeof result.expiresAt === 'string'
+        ? result.expiresAt
+        : undefined;
+
+  return {
+    isValid,
+    expiresAt,
+    message
   };
 }
 

@@ -31,7 +31,7 @@ export async function sendToActiveTab(
       error:
         messageText.includes('Receiving end does not exist') ||
         messageText.includes('Could not establish connection')
-          ? '当前页面尚未连接到扩展，请先刷新问卷页面，再重新点击识别'
+          ? '当前页面尚未连接到扩展，请先刷新问卷页面；如果刚安装或更新过插件，请重新打开插件后再点击识别'
           : messageText
     };
   }

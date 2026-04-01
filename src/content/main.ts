@@ -7,7 +7,8 @@ import type {
   PanelToContentMessage,
   Question,
   QuestionOption,
-  QuestionType
+  QuestionType,
+  ScanNotice
 } from '../types';
 
 chrome.runtime.onMessage.addListener(
@@ -26,12 +27,14 @@ async function handleMessage(message: PanelToContentMessage): Promise<ContentToP
     switch (message.type) {
       case 'scan_page': {
         const questions = scanQuestions();
+        const notice = buildScanNotice(questions);
         return {
           ok: true,
           type: 'scan_page',
           data: {
             questions,
-            detectedLanguage: detectPageLanguage(questions)
+            detectedLanguage: detectPageLanguage(questions),
+            notice
           }
         };
       }
@@ -63,6 +66,51 @@ async function handleMessage(message: PanelToContentMessage): Promise<ContentToP
       error: error instanceof Error ? error.message : '未知错误'
     };
   }
+}
+
+function buildScanNotice(questions: Question[]): ScanNotice | undefined {
+  if (questions.length === 0) {
+    return {
+      level: 'error',
+      title: '没有识别到题目',
+      detail: '当前页面可能还没完全加载，或者问卷组件没有成功挂载到插件可读取的结构上。',
+      actions: [
+        '先刷新问卷页面，等题目完全显示后再重新点击“识别当前页面”',
+        '如果刚安装、更新或启用插件，请关闭后重新打开插件，再重试一次',
+        '确认当前标签页停留在真实的答题页，而不是封面页、结果页或登录页'
+      ]
+    };
+  }
+
+  const supportedCount = questions.filter((question) => question.supportStatus === 'supported').length;
+  if (supportedCount === 0) {
+    return {
+      level: 'warning',
+      title: '识别到了题目区域，但暂时无法自动处理',
+      detail: '当前题目更像是自定义控件或特殊排版，插件还没有拿到可稳定点击或回填的输入元素。',
+      actions: [
+        '可以先刷新页面后再识别一次，避免页面脚本尚未加载完整',
+        '如果页面来自新版问卷模板，建议保留这个页面结构，后续可以继续补兼容',
+        '主观题和特殊题型可能需要先手动填写，或等待插件支持当前模板'
+      ]
+    };
+  }
+
+  const unsupportedCount = questions.filter((question) => question.supportStatus === 'unsupported').length;
+  if (unsupportedCount > 0) {
+    return {
+      level: 'info',
+      title: '部分题目需要人工处理',
+      detail: `本页共识别到 ${questions.length} 题，其中 ${unsupportedCount} 题暂不支持自动填写。`,
+      actions: [
+        '选择题可以继续使用自动填写',
+        '不支持的题目会在下方“识别调试”里标出来，方便你确认页面结构',
+        '如果同一模板经常出现这类题型，可以继续针对该模板做兼容优化'
+      ]
+    };
+  }
+
+  return undefined;
 }
 
 function scanQuestions(): Question[] {
