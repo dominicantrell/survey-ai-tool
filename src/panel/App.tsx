@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { sendToActiveTab, sendToBackground } from '../shared/message';
 import {
   DEFAULT_RULE_CONFIG,
@@ -57,6 +57,8 @@ const LANGUAGE_LABELS: Record<AnswerLanguage, string> = {
   it: '意大利语'
 };
 
+const MANUAL_SUBJECTIVE_ID = 'manual-subjective';
+
 export function App() {
   const [questions, setQuestions] = useState<Question[]>([]);
   const [scanStatus, setScanStatus] = useState<'idle' | 'loading' | 'success' | 'failed'>('idle');
@@ -75,9 +77,52 @@ export function App() {
   const [activeSubjectiveId, setActiveSubjectiveId] = useState('');
   const [detectedLanguage, setDetectedLanguage] = useState<PageLanguageDetection | null>(null);
   const [scanNotice, setScanNotice] = useState<ScanNotice | null>(null);
+  const [manualQuestionInput, setManualQuestionInput] = useState('');
+  const [quickNavOpen, setQuickNavOpen] = useState(false);
+  const [contactOpen, setContactOpen] = useState(false);
+  const [contactCopyMessage, setContactCopyMessage] = useState('');
+  const [activeSection, setActiveSection] = useState('license');
+  const licenseSectionRef = useRef<HTMLElement | null>(null);
+  const overviewSectionRef = useRef<HTMLElement | null>(null);
+  const choiceSectionRef = useRef<HTMLElement | null>(null);
+  const subjectiveSectionRef = useRef<HTMLElement | null>(null);
+  const settingsSectionRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     void loadInitialData();
+  }, []);
+
+  useEffect(() => {
+    const handleScroll = () => {
+      const sectionEntries = [
+        { id: 'license', ref: licenseSectionRef },
+        { id: 'overview', ref: overviewSectionRef },
+        { id: 'choice', ref: choiceSectionRef },
+        { id: 'subjective', ref: subjectiveSectionRef },
+        { id: 'settings', ref: settingsSectionRef }
+      ];
+
+      const activeEntry = sectionEntries
+        .map((entry) => ({
+          id: entry.id,
+          top: entry.ref.current?.getBoundingClientRect().top ?? Number.POSITIVE_INFINITY
+        }))
+        .filter((entry) => Number.isFinite(entry.top))
+        .sort((left, right) => Math.abs(left.top - 112) - Math.abs(right.top - 112))[0];
+
+      if (activeEntry) {
+        setActiveSection(activeEntry.id);
+      }
+    };
+
+    handleScroll();
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    window.addEventListener('resize', handleScroll);
+
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('resize', handleScroll);
+    };
   }, []);
 
   const isLicensed = licenseInfo?.status === 'active';
@@ -208,6 +253,22 @@ export function App() {
 
   async function handleGenerateSubjective(question: Question) {
     if (!ensureActivated('生成主观题回答')) {
+      return;
+    }
+
+    if (!question.title.trim()) {
+      setSuggestions((current) => ({
+        ...current,
+        [question.id]: {
+          questionId: question.id,
+          promptInput: '',
+          suggestedAnswer: current[question.id]?.suggestedAnswer ?? '',
+          pendingInstruction: current[question.id]?.pendingInstruction ?? '',
+          history: current[question.id]?.history ?? [],
+          generationStatus: 'failed',
+          errorMessage: '请先粘贴题目内容，再让 AI 生成回答'
+        }
+      }));
       return;
     }
 
@@ -417,11 +478,121 @@ export function App() {
     }));
   }
 
+  const manualSubjectiveQuestion: Question = {
+    id: MANUAL_SUBJECTIVE_ID,
+    index: -1,
+    type: 'subjective_text',
+    title: manualQuestionInput.trim(),
+    options: [],
+    required: false,
+    locator: {
+      selector: ''
+    },
+    supportStatus: 'supported'
+  };
+
+  function renderSubjectiveAssistant(question: Question, manualMode: boolean) {
+    const suggestion = suggestions[question.id];
+    return (
+      <div className={manualMode ? 'subjective-assistant-shell subjective-assistant-shell-manual' : 'subjective-card'} key={question.id}>
+        {!manualMode ? (
+          <div className="result-head">
+            <strong>{question.title}</strong>
+            <span className={`badge badge-${suggestion?.generationStatus ?? 'idle'}`}>
+              {formatGenerationStatus(suggestion?.generationStatus ?? 'idle')}
+            </span>
+          </div>
+        ) : (
+          <div className="result-head">
+            <strong>AI 对话区</strong>
+            <span className={`badge badge-${suggestion?.generationStatus ?? 'idle'}`}>
+              {formatGenerationStatus(suggestion?.generationStatus ?? 'idle')}
+            </span>
+          </div>
+        )}
+        <div className="subjective-chat">
+          {(suggestion?.history ?? []).length === 0 ? (
+            <p className="muted">
+              {manualMode ? '先粘贴题目，再生成初稿；之后你可以继续输入要求，让 AI 按上下文改写。' : '先生成初稿，之后可以继续输入要求，让 AI 按上下文改写。'}
+            </p>
+          ) : (
+            (suggestion?.history ?? []).map((message: SubjectiveChatMessage, index: number) => (
+              <ChatBubble key={`${question.id}-${index}`} message={message} />
+            ))
+          )}
+        </div>
+        <textarea
+          rows={5}
+          placeholder="生成后可在这里编辑回答"
+          value={suggestion?.suggestedAnswer ?? ''}
+          onChange={(event) => updateSuggestion(question.id, event.target.value)}
+        />
+        <textarea
+          rows={3}
+          placeholder="例如：更口语一点，控制在两句话内，突出服务态度"
+          value={suggestion?.pendingInstruction ?? ''}
+          onChange={(event) => updateSubjectiveInstruction(question.id, event.target.value)}
+        />
+        <div className="quick-actions">
+          {SUBJECTIVE_QUICK_ACTIONS.map((action) => (
+            <button
+              key={action}
+              className="chip-button"
+              type="button"
+              onClick={() => appendQuickInstruction(question.id, action)}
+            >
+              {action}
+            </button>
+          ))}
+        </div>
+        {suggestion?.errorMessage ? <p className="error-text">{suggestion.errorMessage}</p> : null}
+        {manualMode ? <p className="muted">手动粘贴题目生成的内容仅用于 AI 问答，暂不支持自动回填到页面。</p> : null}
+        <div className="subjective-actions">
+          <button
+            className="secondary-button"
+            onClick={() => handleGenerateSubjective(question)}
+            disabled={
+              featureLocked ||
+              (activeSubjectiveId === question.id && suggestion?.generationStatus === 'loading')
+            }
+          >
+            {activeSubjectiveId === question.id && suggestion?.generationStatus === 'loading'
+              ? '生成中...'
+              : suggestion?.history?.length
+                ? '继续优化'
+                : '生成初稿'}
+          </button>
+          <button
+            className="secondary-button"
+            onClick={() => handleApplySubjective(question.id)}
+            disabled={manualMode || featureLocked || !suggestion?.suggestedAnswer}
+          >
+            回填到页面
+          </button>
+          <button
+            className="ghost-button"
+            onClick={() => clearSubjectiveHistory(question.id, question.title)}
+            disabled={!suggestion?.history?.length && !suggestion?.pendingInstruction}
+          >
+            清空对话
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   const supportedChoices = questions.filter((question) =>
     ['single_choice', 'multiple_choice', 'scale_choice'].includes(question.type)
   );
   const subjectiveQuestions = questions.filter((question) => question.type === 'subjective_text');
   const unsupportedQuestions = questions.filter((question) => question.supportStatus === 'unsupported');
+  const quickNavItems = [
+    { id: 'license', label: '卡密激活', hint: isLicensed ? '查看激活状态' : '先激活才能使用', ref: licenseSectionRef },
+    { id: 'overview', label: '当前页概览', hint: `已识别 ${questions.length} 题`, ref: overviewSectionRef },
+    { id: 'choice', label: '选择题规则', hint: `${supportedChoices.length} 题可自动填写`, ref: choiceSectionRef },
+    { id: 'subjective', label: '主观题辅助', hint: `${subjectiveQuestions.length} 题可生成`, ref: subjectiveSectionRef },
+    { id: 'settings', label: '豆包设置', hint: '语言与模型配置', ref: settingsSectionRef }
+  ];
   const scanSummary = buildScanSummary({
     scanStatus,
     featureLocked,
@@ -430,6 +601,44 @@ export function App() {
     subjectiveCount: subjectiveQuestions.length,
     unsupportedCount: unsupportedQuestions.length
   });
+
+  function scrollToSection(sectionId: string) {
+    const target = quickNavItems.find((item) => item.id === sectionId)?.ref.current;
+    if (!target) {
+      return;
+    }
+
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setActiveSection(sectionId);
+    setQuickNavOpen(false);
+  }
+
+  async function handleCopyContact() {
+    const qq = '2824341842';
+
+    try {
+      await navigator.clipboard.writeText(qq);
+      setContactCopyMessage('QQ 已复制');
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = qq;
+      textarea.setAttribute('readonly', 'true');
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      textarea.style.pointerEvents = 'none';
+      document.body.appendChild(textarea);
+      textarea.focus();
+      textarea.select();
+
+      const copied = document.execCommand('copy');
+      document.body.removeChild(textarea);
+      setContactCopyMessage(copied ? 'QQ 已复制' : '复制失败，请手动添加');
+    }
+
+    window.setTimeout(() => {
+      setContactCopyMessage('');
+    }, 1800);
+  }
 
   return (
     <div className="app-shell">
@@ -448,7 +657,7 @@ export function App() {
         </button>
       </header>
 
-      <section className="panel-card">
+      <section className="panel-card" ref={licenseSectionRef}>
         <div className="license-head">
           <div>
             <h2>卡密激活</h2>
@@ -488,7 +697,7 @@ export function App() {
         {activationMessage ? <p className="license-message">{activationMessage}</p> : null}
       </section>
 
-      <section className="panel-card">
+      <section className="panel-card" ref={overviewSectionRef}>
         <h2>当前页概览</h2>
         {featureLocked ? <p className="locked-hint">激活卡密后才会读取当前页面题目。</p> : null}
         <div className="summary-banner">
@@ -511,7 +720,7 @@ export function App() {
         {scanNotice ? <ScanNoticeCard notice={scanNotice} /> : null}
       </section>
 
-      <section className="panel-card">
+      <section className="panel-card" ref={choiceSectionRef}>
         <h2>选择题规则</h2>
         <div className="form-grid">
           <label>
@@ -669,7 +878,7 @@ export function App() {
         </div>
       </section>
 
-      <section className="panel-card">
+      <section className="panel-card" ref={subjectiveSectionRef}>
         <h2>主观题 AI 辅助</h2>
         {featureLocked ? <p className="locked-hint">激活卡密后才可生成和回填主观题内容。</p> : null}
         <p className="muted">
@@ -684,90 +893,32 @@ export function App() {
           {subjectiveQuestions.length === 0 ? (
             <EmptyState
               title="当前页暂无可识别主观题"
-              description="如果页面里明明有填空题或文本框，可以先刷新问卷页面后重新识别一次。"
+              description="如果页面里明明有填空题或文本框，可以先刷新问卷页面后重新识别一次；如果还是没识别出来，可以直接在下面手动粘贴题目，让 AI 继续问答。"
             />
           ) : null}
+          <article className="subjective-card subjective-card-manual">
+            <div className="result-head">
+              <strong>手动粘贴题目</strong>
+              <span className="badge badge-info">兜底输入</span>
+            </div>
+            <p className="muted">
+              如果扩展没有识别出题目，直接把题干粘贴到这里，下面的 AI 对话会继续保留上下文。
+            </p>
+            <textarea
+              rows={4}
+              placeholder="把没有识别出来的主观题题目粘贴到这里"
+              value={manualQuestionInput}
+              onChange={(event) => setManualQuestionInput(event.target.value)}
+            />
+            <div className="subjective-manual-assistant">{renderSubjectiveAssistant(manualSubjectiveQuestion, true)}</div>
+          </article>
           {subjectiveQuestions.map((question) => {
-            const suggestion = suggestions[question.id];
-            return (
-              <article className="subjective-card" key={question.id}>
-                <div className="result-head">
-                  <strong>{question.title}</strong>
-                  <span className={`badge badge-${suggestion?.generationStatus ?? 'idle'}`}>
-                    {formatGenerationStatus(suggestion?.generationStatus ?? 'idle')}
-                  </span>
-                </div>
-                <div className="subjective-chat">
-                  {(suggestion?.history ?? []).length === 0 ? (
-                    <p className="muted">先生成初稿，之后可以继续输入要求，让 AI 按上下文改写。</p>
-                  ) : (
-                    (suggestion?.history ?? []).map((message, index) => (
-                      <ChatBubble key={`${question.id}-${index}`} message={message} />
-                    ))
-                  )}
-                </div>
-                <textarea
-                  rows={5}
-                  placeholder="生成后可在这里编辑回答"
-                  value={suggestion?.suggestedAnswer ?? ''}
-                  onChange={(event) => updateSuggestion(question.id, event.target.value)}
-                />
-                <textarea
-                  rows={3}
-                  placeholder="例如：更口语一点，控制在两句话内，突出服务态度"
-                  value={suggestion?.pendingInstruction ?? ''}
-                  onChange={(event) => updateSubjectiveInstruction(question.id, event.target.value)}
-                />
-                <div className="quick-actions">
-                  {SUBJECTIVE_QUICK_ACTIONS.map((action) => (
-                    <button
-                      key={action}
-                      className="chip-button"
-                      type="button"
-                      onClick={() => appendQuickInstruction(question.id, action)}
-                    >
-                      {action}
-                    </button>
-                  ))}
-                </div>
-                {suggestion?.errorMessage ? <p className="error-text">{suggestion.errorMessage}</p> : null}
-                <div className="subjective-actions">
-                  <button
-                    className="secondary-button"
-                    onClick={() => handleGenerateSubjective(question)}
-                    disabled={
-                      featureLocked ||
-                      (activeSubjectiveId === question.id && suggestion?.generationStatus === 'loading')
-                    }
-                  >
-                    {activeSubjectiveId === question.id && suggestion?.generationStatus === 'loading'
-                      ? '生成中...'
-                      : suggestion?.history?.length
-                        ? '继续优化'
-                        : '生成初稿'}
-                  </button>
-                  <button
-                    className="secondary-button"
-                    onClick={() => handleApplySubjective(question.id)}
-                    disabled={featureLocked || !suggestion?.suggestedAnswer}
-                  >
-                    回填到页面
-                  </button>
-                  <button
-                    className="ghost-button"
-                    onClick={() => clearSubjectiveHistory(question.id, question.title)}
-                    disabled={!suggestion?.history?.length && !suggestion?.pendingInstruction}
-                  >
-                    清空对话
-                  </button>
-                </div>
-              </article>
-            );
+            return renderSubjectiveAssistant(question, false);
           })}
         </div>
       </section>
 
-      <section className="panel-card">
+      <section className="panel-card" ref={settingsSectionRef}>
         <h2>豆包设置</h2>
         <div className="form-grid">
           <label>
@@ -822,6 +973,91 @@ export function App() {
         {settingsMessage ? <p className="muted">{settingsMessage}</p> : null}
       </section>
 
+      <div className="floating-actions">
+        <div className={`contact-fab ${contactOpen ? 'contact-fab-open' : ''}`}>
+          {contactOpen ? (
+            <div className="contact-panel" aria-label="联系方式">
+              <div className="contact-panel-head">
+                <strong>联系支持</strong>
+                <button
+                  className="quick-nav-close"
+                  type="button"
+                  onClick={() => setContactOpen(false)}
+                  aria-label="收起联系方式"
+                >
+                  收起
+                </button>
+              </div>
+              <p className="contact-copy">如果识别异常、卡密激活失败，或者想补兼容新题型，可以直接联系我。</p>
+              <button
+                className="contact-qq-card"
+                type="button"
+                onClick={handleCopyContact}
+                aria-label="复制 QQ 号 2824341842"
+              >
+                <span className="contact-label">QQ</span>
+                <strong>2824341842</strong>
+                <span className="contact-copy-hint">{contactCopyMessage || '点击即可复制'}</span>
+              </button>
+            </div>
+          ) : null}
+          <button
+            className="contact-trigger"
+            type="button"
+            onClick={() => setContactOpen((current) => !current)}
+            aria-expanded={contactOpen}
+            aria-label="打开联系方式"
+          >
+            <FabIconShell>
+              <ContactIcon />
+            </FabIconShell>
+            <span>联系</span>
+          </button>
+        </div>
+
+        <div className={`quick-nav ${quickNavOpen ? 'quick-nav-open' : ''}`}>
+          {quickNavOpen ? (
+            <div className="quick-nav-panel" aria-label="快速定位区块">
+              <div className="quick-nav-head">
+                <strong>快速定位</strong>
+                <button
+                  className="quick-nav-close"
+                  type="button"
+                  onClick={() => setQuickNavOpen(false)}
+                  aria-label="收起快速定位"
+                >
+                  收起
+                </button>
+              </div>
+              <div className="quick-nav-list">
+                {quickNavItems.map((item) => (
+                  <button
+                    key={item.id}
+                    className={`quick-nav-item ${activeSection === item.id ? 'quick-nav-item-active' : ''}`}
+                    type="button"
+                    onClick={() => scrollToSection(item.id)}
+                  >
+                    <strong>{item.label}</strong>
+                    <span>{item.hint}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+          <button
+            className="quick-nav-trigger"
+            type="button"
+            onClick={() => setQuickNavOpen((current) => !current)}
+            aria-expanded={quickNavOpen}
+            aria-label="打开快速定位"
+          >
+            <FabIconShell>
+              <LocateIcon />
+            </FabIconShell>
+            <span>定位</span>
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -845,6 +1081,51 @@ function ChatBubble({ message }: { message: SubjectiveChatMessage }) {
       <span className="chat-role">{message.role === 'user' ? '你的要求' : 'AI 回答'}</span>
       <p>{message.content}</p>
     </div>
+  );
+}
+
+function FabIconShell({ children }: { children: ReactNode }) {
+  return <span className="fab-icon-shell">{children}</span>;
+}
+
+function ContactIcon() {
+  return (
+    <svg className="fab-icon" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        d="M6.5 7.5A3.5 3.5 0 0 1 10 4h4a3.5 3.5 0 0 1 3.5 3.5v4A3.5 3.5 0 0 1 14 15H11l-3.5 3v-3H10"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx="10" cy="9.5" r="0.9" fill="currentColor" />
+      <circle cx="13" cy="9.5" r="0.9" fill="currentColor" />
+      <circle cx="16" cy="9.5" r="0.9" fill="currentColor" />
+    </svg>
+  );
+}
+
+function LocateIcon() {
+  return (
+    <svg className="fab-icon" viewBox="0 0 24 24" aria-hidden="true">
+      <circle
+        cx="12"
+        cy="12"
+        r="6.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+      />
+      <circle cx="12" cy="12" r="1.7" fill="currentColor" />
+      <path
+        d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+    </svg>
   );
 }
 
