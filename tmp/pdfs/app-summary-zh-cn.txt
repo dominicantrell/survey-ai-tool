@@ -1,0 +1,37 @@
+问卷 AI 辅助工具 - 应用一页摘要
+
+What it is
+- 一个基于 Chrome 扩展侧边栏的问卷辅助 MVP，可按规则批量处理选择题，并调用豆包生成主观题建议。
+- 插件包含最小卡密后端；未激活卡密时自动填写与 AI 辅助会被锁定。
+
+Who it's for
+- 主要面向需要更高填写效率的问卷答题人员（尤其是需要批量处理选择题并优化主观题表述的用户）。
+
+What it does
+- 识别当前页面题目：单选、多选、量表、主观题（README + content script）。
+- 按全局规则自动填写选择题（位置偏好、语义偏好、多选数量、速度、极端规避）。
+- 在面板展示执行结果与失败/部分成功状态。
+- 自动检测页面语言，并同步到回答语言设置。
+- 调用豆包 Chat Completions 生成主观题建议，支持历史上下文和追问润色。
+- 将主观题建议回填到页面输入框。
+- 提供卡密激活/失效控制，并保存本地激活状态与设备标识。
+
+How it works (repo evidence only)
+- UI 层（src/panel/App.tsx）：侧边栏 React 面板，负责扫描、执行、设置保存、卡密激活和主观题交互。
+- 通信层（src/shared/message.ts）：面板通过 chrome.runtime 与 background 通信；通过 chrome.tabs 向活动页 content script 发消息。
+- 页面执行层（src/content/main.ts）：扫描 DOM 识别题目；执行选择题规则点击；把主观题文本回填到对应输入框。
+- 后台服务层（src/background/main.ts）：处理设置读写、卡密状态、激活请求；调用豆包 API 生成答案。
+- 存储层（src/shared/storage.ts）：使用 chrome.storage.local 保存 settings 与 license state。
+- 卡密后端（server/app.mjs + server/lib/store.mjs）：Express 提供 /api/licenses/activate；卡密数据保存在 server/data/licenses.json。
+- 数据流：Panel -> Background/Content -> (Doubao API 或 License Server) -> Background -> Panel，且内容脚本直接操作页面 DOM。
+
+How to run (minimal)
+- 安装依赖：npm install
+- 构建扩展：npm run build
+- 初始化卡密数据：npm run server:init
+- 启动卡密后端：npm run server:start
+- 在 Chromium 扩展页开启开发者模式，加载 dist/ 目录，然后点击扩展图标打开侧边栏。
+
+Not found in repo
+- 生产环境部署拓扑图：Not found in repo.
+- 自动翻页或自动提交能力：Not found in repo（README 明确列为当前限制）。

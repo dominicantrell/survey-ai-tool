@@ -1,0 +1,307 @@
+{
+  "generatedAt": "2026-04-02T11:58:11.717Z",
+  "project": {
+    "name": "问卷 AI 辅助工具",
+    "type": "Chrome Extension (MV3) + Node.js License Server"
+  },
+  "structure": [
+    {
+      "path": "服务器部署说明.md",
+      "type": "file"
+    },
+    {
+      "path": "卡密后端接口约定.md",
+      "type": "file"
+    },
+    {
+      "path": "需求文档.md",
+      "type": "file"
+    },
+    {
+      "path": "package.json",
+      "type": "file"
+    },
+    {
+      "path": "panel.html",
+      "type": "file"
+    },
+    {
+      "path": "public",
+      "type": "directory"
+    },
+    {
+      "path": "public/manifest.json",
+      "type": "file"
+    },
+    {
+      "path": "README.md",
+      "type": "file"
+    },
+    {
+      "path": "scripts",
+      "type": "directory"
+    },
+    {
+      "path": "scripts/copy-extension-assets.mjs",
+      "type": "file"
+    },
+    {
+      "path": "scripts/update-project-index.mjs",
+      "type": "file"
+    },
+    {
+      "path": "server",
+      "type": "directory"
+    },
+    {
+      "path": "server/app.mjs",
+      "type": "file"
+    },
+    {
+      "path": "server/data",
+      "type": "directory"
+    },
+    {
+      "path": "server/lib",
+      "type": "directory"
+    },
+    {
+      "path": "server/lib/store.mjs",
+      "type": "file"
+    },
+    {
+      "path": "server/README.md",
+      "type": "file"
+    },
+    {
+      "path": "server/scripts",
+      "type": "directory"
+    },
+    {
+      "path": "server/scripts/create-license.mjs",
+      "type": "file"
+    },
+    {
+      "path": "server/scripts/init-store.mjs",
+      "type": "file"
+    },
+    {
+      "path": "server/scripts/list-licenses.mjs",
+      "type": "file"
+    },
+    {
+      "path": "server/scripts/list-used-licenses.mjs",
+      "type": "file"
+    },
+    {
+      "path": "server/scripts/unbind-license.mjs",
+      "type": "file"
+    },
+    {
+      "path": "src",
+      "type": "directory"
+    },
+    {
+      "path": "src/background",
+      "type": "directory"
+    },
+    {
+      "path": "src/background/main.ts",
+      "type": "file"
+    },
+    {
+      "path": "src/background/README.md",
+      "type": "file"
+    },
+    {
+      "path": "src/content",
+      "type": "directory"
+    },
+    {
+      "path": "src/content/main.ts",
+      "type": "file"
+    },
+    {
+      "path": "src/content/README.md",
+      "type": "file"
+    },
+    {
+      "path": "src/panel",
+      "type": "directory"
+    },
+    {
+      "path": "src/panel/App.tsx",
+      "type": "file"
+    },
+    {
+      "path": "src/panel/main.tsx",
+      "type": "file"
+    },
+    {
+      "path": "src/panel/README.md",
+      "type": "file"
+    },
+    {
+      "path": "src/panel/styles.css",
+      "type": "file"
+    },
+    {
+      "path": "src/shared",
+      "type": "directory"
+    },
+    {
+      "path": "src/shared/message.ts",
+      "type": "file"
+    },
+    {
+      "path": "src/shared/README.md",
+      "type": "file"
+    },
+    {
+      "path": "src/shared/storage.ts",
+      "type": "file"
+    },
+    {
+      "path": "src/types.ts",
+      "type": "file"
+    },
+    {
+      "path": "src/vite-env.d.ts",
+      "type": "file"
+    },
+    {
+      "path": "tsconfig.app.json",
+      "type": "file"
+    },
+    {
+      "path": "tsconfig.json",
+      "type": "file"
+    },
+    {
+      "path": "vite.config.ts",
+      "type": "file"
+    }
+  ],
+  "modules": [
+    {
+      "id": "panel-ui",
+      "path": "src/panel",
+      "owner": "frontend-extension",
+      "purpose": "侧边栏 UI，承载扫描、自动填写、主观题生成与卡密交互。",
+      "public_api": [
+        "App",
+        "main.tsx"
+      ],
+      "depends_on": [
+        "src/shared/message.ts",
+        "src/types.ts",
+        "src/background/main.ts",
+        "src/content/main.ts"
+      ],
+      "entry_points": [
+        "src/panel/main.tsx"
+      ]
+    },
+    {
+      "id": "background-service-worker",
+      "path": "src/background",
+      "owner": "extension-core",
+      "purpose": "处理面板消息、调用豆包接口、执行卡密激活和状态校验。",
+      "public_api": [
+        "chrome.runtime.onMessage",
+        "generate_subjective_answer",
+        "activate_license"
+      ],
+      "depends_on": [
+        "src/shared/storage.ts",
+        "src/types.ts",
+        "server/app.mjs (运行时部署后经 HTTP 调用)"
+      ],
+      "entry_points": [
+        "src/background/main.ts"
+      ]
+    },
+    {
+      "id": "content-runtime",
+      "path": "src/content",
+      "owner": "extension-runtime",
+      "purpose": "在问卷页面扫描题目、执行规则点击、回填主观题答案。",
+      "public_api": [
+        "scan_page",
+        "execute_choice_rules",
+        "apply_subjective_answer"
+      ],
+      "depends_on": [
+        "src/types.ts"
+      ],
+      "entry_points": [
+        "src/content/main.ts"
+      ]
+    },
+    {
+      "id": "shared-kernel",
+      "path": "src/shared",
+      "owner": "extension-core",
+      "purpose": "封装跨层通信和本地存储。",
+      "public_api": [
+        "sendToActiveTab",
+        "sendToBackground",
+        "getSettings/saveSettings",
+        "getLicenseState/saveLicenseState"
+      ],
+      "depends_on": [
+        "chrome.runtime",
+        "chrome.tabs",
+        "chrome.storage.local"
+      ],
+      "entry_points": [
+        "src/shared/message.ts",
+        "src/shared/storage.ts"
+      ]
+    },
+    {
+      "id": "license-server",
+      "path": "server",
+      "owner": "backend-license",
+      "purpose": "提供卡密激活接口并维护本地 JSON 存储。",
+      "public_api": [
+        "GET /health",
+        "POST /api/licenses/activate"
+      ],
+      "depends_on": [
+        "server/lib/store.mjs"
+      ],
+      "entry_points": [
+        "server/app.mjs"
+      ]
+    },
+    {
+      "id": "build-assets",
+      "path": "scripts",
+      "owner": "build-tooling",
+      "purpose": "构建后补齐扩展资源文件与项目文档索引。",
+      "public_api": [
+        "copy-extension-assets.mjs",
+        "update-project-index.mjs"
+      ],
+      "depends_on": [
+        "public/manifest.json"
+      ],
+      "entry_points": [
+        "scripts/copy-extension-assets.mjs",
+        "scripts/update-project-index.mjs"
+      ]
+    }
+  ],
+  "startup": {
+    "extension": [
+      "npm install",
+      "npm run build",
+      "在 Chromium 加载 dist/ 扩展目录"
+    ],
+    "backend": [
+      "npm run server:init",
+      "npm run server:start"
+    ]
+  }
+}
